@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <openssl/crypto.h>
 #include "crypto-suites/crypto-bn/rand.h"
 #include "crypto-suites/crypto-curve/curve.h"
 #include "crypto-suites/crypto-ecies/ecies.h"
@@ -454,7 +455,9 @@ bool ECIES::Decrypt(const BN &privkey,
     }
 
     // checking input
-    if (!in_cypher || in_cypher_len <= (65 + 24)) {
+    // in_cypher = 0x04|x|y (65 bytes) || symmetric cypher (at least 1 byte) || mac
+    const size_t mac_len = hmac_->getOutSize() / 8;
+    if (!in_cypher || in_cypher_len <= 65 + mac_len) {
         return false;
     }
     if (!in_iv || in_iv_len <= 0) {
@@ -469,6 +472,10 @@ bool ECIES::Decrypt(const BN &privkey,
 
     // ECDH for the key( K1, K2 )
     if (!G.DecodeFull(in_cypher, curve_type_)) {
+        return false;
+    }
+    // DecodeFull accepts 0x04 || 0^64 as the infinity point, which is not a valid ephemeral key
+    if (G.IsInfinity()) {
         return false;
     }
     G.EncodeFull(xy);
@@ -488,7 +495,7 @@ bool ECIES::Decrypt(const BN &privkey,
     std::string mac;
     std::string symm_cypher;
     std::string k2 = k1k2.substr(symm_key_size, mac_key_size);
-    int symm_cypher_len = in_cypher_len - (65 + hmac_->getOutSize() / 8);
+    size_t symm_cypher_len = in_cypher_len - (65 + mac_len);
     symm_cypher.assign((const char *) (in_cypher + 65), symm_cypher_len);
     if (!hmac_->calcMAC(k2, symm_cypher, mac)) {
         return false;
@@ -496,8 +503,8 @@ bool ECIES::Decrypt(const BN &privkey,
 
     // checking HMAC
     std::string in_mac;
-    in_mac.assign((const char *) (in_cypher + 65 + symm_cypher_len), hmac_->getOutSize() / 8);
-    if (memcmp(in_mac.c_str(), mac.c_str(), mac.length()) != 0) {
+    in_mac.assign((const char *) (in_cypher + 65 + symm_cypher_len), mac_len);
+    if (in_mac.length() != mac.length() || CRYPTO_memcmp(in_mac.c_str(), mac.c_str(), mac.length()) != 0) {
         return false;
     }
 
@@ -521,21 +528,26 @@ bool ECIES::EncryptPackWithIV(const CurvePoint &pubkey,
                               const std::string &in_plain,
                               const std::string &in_iv,
                               std::string &out_cypher) {
-    return EncryptWithIV(pubkey, (const unsigned char *) in_plain.c_str(), in_plain.length(),
-                         (const unsigned char *) in_iv.c_str(), in_iv.length(), out_cypher);
+    return EncryptPackWithIV(pubkey, (const unsigned char *) in_plain.c_str(), in_plain.length(),
+                             (const unsigned char *) in_iv.c_str(), in_iv.length(), out_cypher);
 }
 
 bool ECIES::EncryptPack(const CurvePoint &pubkey,
                         const std::string &in_plain,
                         std::string &out_cypher) {
-
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
     return EncryptPack(pubkey, (const unsigned char *) in_plain.c_str(), in_plain.length(), out_cypher);
+#pragma GCC diagnostic pop
 }
 
 bool ECIES::DecryptPack(const BN &privkey,
                         const std::string &in_cypher,
                         std::string &out_plain) {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
     return DecryptPack(privkey, (const unsigned char *) in_cypher.c_str(), in_cypher.length(), out_plain);
+#pragma GCC diagnostic pop
 }
 
 //
@@ -579,8 +591,45 @@ bool ECIES::DecryptPack(const BN &privkey,
     ASSERT_THROW(symm_);
 
     int iv_len = (symm_->getIVSize() + 7) / 8;
+    // in_cypher = ecies cypher || iv
+    if (!in_cypher || in_cypher_len <= (size_t) iv_len) {
+        return false;
+    }
     return Decrypt(privkey, in_cypher, in_cypher_len - iv_len,
                    in_cypher + (in_cypher_len - iv_len), iv_len, out_plain);
+}
+
+bool ECIES::EncryptPackIV0(const CurvePoint &pubkey,
+                           const std::string &in_plain, std::string &out_cypher) {
+    return EncryptPackIV0(pubkey, (const unsigned char *) in_plain.c_str(), in_plain.length(), out_cypher);
+}
+
+bool ECIES::DecryptPackIV0(const BN &privkey,
+                           const std::string &in_cypher, std::string &out_plain) {
+    return DecryptPackIV0(privkey, (const unsigned char *) in_cypher.c_str(), in_cypher.length(), out_plain);
+}
+
+bool ECIES::EncryptPackIV0(const CurvePoint &pubkey,
+                           const unsigned char *in_plain, size_t in_plain_len,
+                           std::string &out_cypher) {
+    ASSERT_THROW(symm_);
+    int iv_len = (symm_->getIVSize() + 7) / 8;      // = 16
+    std::string zero_iv(iv_len, '\0');              // fill ctor, 16 zero bytes
+    // zero-IV encrypt, and do NOT append IV to the output -> format 0x04|x|y|c|h
+    return EncryptWithIV(pubkey, in_plain, in_plain_len,
+                         (const unsigned char *) zero_iv.c_str(), iv_len, out_cypher);
+}
+
+bool ECIES::DecryptPackIV0(const BN &privkey,
+                           const unsigned char *in_cypher, size_t in_cypher_len,
+                           std::string &out_plain) {
+    ASSERT_THROW(symm_);
+    int iv_len = (symm_->getIVSize() + 7) / 8;      // = 16
+    std::string zero_iv(iv_len, '\0');
+    // no trailing IV: pass full length + synthesized zero block
+    // (do NOT copy DecryptPack's in_cypher_len - iv_len)
+    return Decrypt(privkey, in_cypher, in_cypher_len,
+                   (const unsigned char *) zero_iv.c_str(), iv_len, out_plain);
 }
 
 

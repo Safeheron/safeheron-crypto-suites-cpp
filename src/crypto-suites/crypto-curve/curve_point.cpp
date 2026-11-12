@@ -59,6 +59,16 @@ static uint32_t get_category(CurveType curveType){
     return category;
 }
 
+// For Edwards curves: check that the point lies in the prime-order subgroup, i.e. has no small-order component.
+// P = P0 + T with T of order dividing the cofactor, so (n + 1) * P = P + n * T, which equals P iff T = O (n is odd).
+// Compute (n + 1) * P as 2 * (k * P) with k = (n + 1) / 2 < n, because scalars are reduced modulo n before multiplication.
+static bool InPrimeOrderSubgroup(const CurvePoint &point) {
+    const safeheron::curve::Curve *curv = safeheron::curve::GetCurveParam(point.GetCurveType());
+    BN k = (curv->n + 1) / 2;
+    CurvePoint t = point * k;
+    return t + t == point;
+}
+
 void CurvePoint::Reset() {
     if (curve_type_ == CurveType::INVALID_CURVE) {
         return;
@@ -263,6 +273,8 @@ bool CurvePoint::IsValid() const {
 bool CurvePoint::ValidatePoint(const safeheron::bignum::BN &x, const safeheron::bignum::BN &y, CurveType c_type) {
     if(c_type == CurveType::INVALID_CURVE) return false;
     const safeheron::curve::Curve *curv = safeheron::curve::GetCurveParam(c_type);
+    // Coordinates must be canonical: 0 <= x, y < p
+    if(x < 0 || x >= curv->p || y < 0 || y >= curv->p) return false;
     uint32_t category = get_category(c_type);
     // Current point is initialized as Infinity Point(Zero Point).
     switch (category) {
@@ -287,7 +299,8 @@ bool CurvePoint::ValidatePoint(const safeheron::bignum::BN &x, const safeheron::
             BN left = (curv->a * x_sqr + y_sqr) % curv->p;
             BN x_sqr_y_sqr = (x_sqr * y_sqr ) % curv->p;
             BN right = (curv->d * x_sqr_y_sqr + 1) % curv->p;
-            return left == right;
+            if(left != right) return false;
+            return InPrimeOrderSubgroup(CurvePoint(x, y, c_type));
         }
         default:
             return false;
@@ -328,25 +341,22 @@ bool CurvePoint::IsInfinity() const {
 
 bool CurvePoint::PointFromX(const safeheron::bignum::BN &x, bool y_is_odd, CurveType c_type) {
     if(c_type == CurveType::INVALID_CURVE) return false;
-    Reset();
-    curve_type_ = c_type;
-    curve_grp_ = safeheron::curve::GetCurveGroup(curve_type_);
+    // x must be canonical: 0 <= x < p
+    const safeheron::curve::Curve *c_param = safeheron::curve::GetCurveParam(c_type);
+    if(x < 0 || x >= c_param->p) return false;
 
+    // Decode into a temporary point, so that *this is left unchanged on failure
     uint32_t category = get_category(c_type);
-    // Current point is initialized as Infinity Point(Zero Point).
     switch (category) {
         case 0: // Short curve
         {
-            int ret = 0;
-            if (!(short_point_ = EC_POINT_new(curve_grp_))) {
+            CurvePoint t_point(c_type);
+            if (EC_POINT_set_compressed_coordinates(t_point.curve_grp_, t_point.short_point_, x.GetBIGNUM(), y_is_odd, nullptr) != 1) {
                 return false;
             }
-            if ((ret = EC_POINT_set_compressed_coordinates(curve_grp_, short_point_, x.GetBIGNUM(), y_is_odd, nullptr)) != 1) {
-                EC_POINT_clear_free(short_point_);
-                short_point_ = nullptr;
-                return false;
-            }
-            return true;        }
+            *this = t_point;
+            return true;
+        }
         case 1: // Edwards curve
         {
             // For Ecdsa, not only Ed25519.
@@ -356,6 +366,10 @@ bool CurvePoint::PointFromX(const safeheron::bignum::BN &x, bool y_is_odd, Curve
             safeheron::bignum::BN num = (curv->a * x_sqr - 1) % curv->p;
             safeheron::bignum::BN den = (curv->d * x_sqr - 1) % curv->p;
             safeheron::bignum::BN y_sqr = (num * den.InvM(curv->p)) % curv->p;
+            // SqrtM throws if there is no square root
+            if (!y_sqr.ExistSqrtM(curv->p)) {
+                return false;
+            }
             safeheron::bignum::BN y = y_sqr.SqrtM(curv->p);
             if (y < 0) {
                 return false;
@@ -363,10 +377,17 @@ bool CurvePoint::PointFromX(const safeheron::bignum::BN &x, bool y_is_odd, Curve
             if ((y * y) % curv->p != y_sqr) {
                 return false;
             }
+            // y = 0 has no odd representative
+            if (y.IsZero() && y_is_odd) {
+                return false;
+            }
             if ((y.IsOdd() && !y_is_odd) || (!y.IsOdd() && y_is_odd)) {
                 y = curv->p - y;
             }
             safeheron::curve::CurvePoint point(x, y, c_type);
+            if (!InPrimeOrderSubgroup(point)) {
+                return false;
+            }
             *this = point;
             return true;
         }
@@ -377,9 +398,13 @@ bool CurvePoint::PointFromX(const safeheron::bignum::BN &x, bool y_is_odd, Curve
 
 bool CurvePoint::PointFromY(const safeheron::bignum::BN &y, bool x_is_odd, CurveType c_type) {
     if(c_type == CurveType::INVALID_CURVE) return false;
-    Reset();
-    curve_type_ = c_type;
+    // The formula below is for Edwards curves only
+    if(get_category(c_type) != 1) return false;
     const safeheron::curve::Curve *curv = safeheron::curve::GetCurveParam(c_type);
+    // y must be canonical: 0 <= y < p
+    if (y < 0 || y >= curv->p) {
+        return false;
+    }
     // x^2 = (y^2 - c^2) / (c^2 d y^2 - a)
     BN y_sqr = (y * y) % curv->p;
     BN c_sqr = (curv->c * curv->c) % curv->p;
@@ -389,6 +414,10 @@ bool CurvePoint::PointFromY(const safeheron::bignum::BN &y, bool x_is_odd, Curve
     BN v = (c_sqr * curv->d * y_sqr - curv->a) % curv->p;
     BN x_sqr = (u * v.InvM(curv->p)) % curv->p;
 
+    // SqrtM throws if there is no square root
+    if (!x_sqr.ExistSqrtM(curv->p)) {
+        return false;
+    }
     BN x = x_sqr.SqrtM(curv->p);
     if (x < 0) {
         return false;
@@ -396,10 +425,17 @@ bool CurvePoint::PointFromY(const safeheron::bignum::BN &y, bool x_is_odd, Curve
     if ((x * x) % curv->p != x_sqr) {
         return false;
     }
+    // x = 0 has no odd representative
+    if (x.IsZero() && x_is_odd) {
+        return false;
+    }
     if ((x.IsOdd() && !x_is_odd) || (!x.IsOdd() && x_is_odd)) {
         x = curv->p - x;
     }
     safeheron::curve::CurvePoint point(x, y, c_type);
+    if (!InPrimeOrderSubgroup(point)) {
+        return false;
+    }
     *this = point;
     return true;
 }
@@ -493,34 +529,7 @@ void CurvePoint::EncodeEdwardsPoint(uint8_t *pub) const {
 }
 
 bool CurvePoint::DecodeEdwardsPoint(const uint8_t *pub, CurveType c_type) {
-    Reset();
-    curve_type_ = c_type;
-
-    // We need to check if "pub" is valid
-    // Get y coordinate, Reverse copy
-    uint8_t point_y[32];
-    for(int i = 0; i < 32; i++){
-        point_y[i] = pub[31 - i];
-    }
-    point_y[0] &= 0x7f;
-    bool x_is_odd = (pub[31] & 0x80) != 0;
-    BN y = BN::FromBytesBE(point_y, 32);
-
-    // Get x
-    const safeheron::curve::Curve *curv = safeheron::curve::GetCurveParam(c_type);
-    // x^2 = (y^2 - c^2) / (c^2 d y^2 - a)
-    BN y_sqr = (y * y) % curv->p;
-    BN c_sqr = (curv->c * curv->c) % curv->p;
-    // u = (y^2 - c^2)
-    BN u = (y_sqr - c_sqr) % curv->p;
-    // v = (c^2 d y^2 - a)
-    BN v = (c_sqr * curv->d * y_sqr - curv->a) % curv->p;
-    BN x_sqr = (u * v.InvM(curv->p)) % curv->p;
-
-    if(!x_sqr.ExistSqrtM(curv->p)) return false;
-
-    memcpy(edwards_point_, pub,32);
-    return true;
+    return DecodeEdwardsPoint(std::string((const char *)pub, 32), c_type);
 }
 
 void CurvePoint::EncodeCompressed(std::string & bytes) const{
@@ -695,9 +704,6 @@ bool CurvePoint::DecodeEdwardsPoint(const std::string &bytes, CurveType c_type){
     // check input bytes
     if((size_t )coord_len != bytes.length()) return false;
 
-    Reset();
-    curve_type_ = c_type;
-
     // We need to check if "pub" is valid
     // Get y coordinate, Reverse copy
     uint8_t point_y[32];
@@ -708,8 +714,11 @@ bool CurvePoint::DecodeEdwardsPoint(const std::string &bytes, CurveType c_type){
     bool x_is_odd = (bytes[31] & 0x80) != 0;
     BN y = BN::FromBytesBE(point_y, 32);
 
-    // Get x
     const safeheron::curve::Curve *curv = safeheron::curve::GetCurveParam(c_type);
+    // y must be canonical: y < p
+    if(y >= curv->p) return false;
+
+    // Get x
     // x^2 = (y^2 - c^2) / (c^2 d y^2 - a)
     BN y_sqr = (y * y) % curv->p;
     BN c_sqr = (curv->c * curv->c) % curv->p;
@@ -720,8 +729,13 @@ bool CurvePoint::DecodeEdwardsPoint(const std::string &bytes, CurveType c_type){
     BN x_sqr = (u * v.InvM(curv->p)) % curv->p;
 
     if(!x_sqr.ExistSqrtM(curv->p)) return false;
+    // x = 0 has no odd representative
+    if(x_sqr.IsZero() && x_is_odd) return false;
 
-    memcpy(edwards_point_, bytes.data(),32);
+    CurvePoint t_point(c_type);
+    memcpy(t_point.edwards_point_, bytes.data(), 32);
+    if(!InPrimeOrderSubgroup(t_point)) return false;
+    *this = t_point;
     return true;
 }
 
@@ -744,7 +758,10 @@ CurvePoint CurvePoint::operator+(const CurvePoint &point) const {
         case 1: // Edwards curve
         {
             // For Ed25519
-            ed25519_cosi_combine_two_publickeys(res.edwards_point_, edwards_point_, point.edwards_point_);
+            int ret = 0;
+            if ((ret = ed25519_cosi_combine_two_publickeys(res.edwards_point_, edwards_point_, point.edwards_point_)) != 0) {
+                throw LocatedException(__FILE__, __LINE__, __FUNCTION__, ret, "(ret = ed25519_cosi_combine_two_publickeys(res.edwards_point_, edwards_point_, point.edwards_point_)) != 0");
+            }
             break;
         }
         default:
@@ -778,18 +795,18 @@ CurvePoint CurvePoint::operator*(const safeheron::bignum::BN &bn) const {
         case 1: // Edwards curve
         {
             // For Ed25519
+            // Reduce to [0, n) first, since ToBytes32LE drops the sign of negative scalars
             ed25519_secret_key sk;
-            if(bn.ByteLength() > 32){
-                BN t_bn = bn % curv->n;
-                t_bn.ToBytes32LE(sk);
-            } else{
-                bn.ToBytes32LE(sk);
-            }
+            BN k = bn % curv->n;
+            k.ToBytes32LE(sk);
             if(*this == curv->g){
                 // Fast multiply
                 ed25519_publickey_pure(sk, res.edwards_point_);
             }else{
-                ed25519_scalarmult_pure(res.edwards_point_, sk, edwards_point_);
+                int ret = 0;
+                if ((ret = ed25519_scalarmult_pure(res.edwards_point_, sk, edwards_point_)) != 0) {
+                    throw LocatedException(__FILE__, __LINE__, __FUNCTION__, ret, "(ret = ed25519_scalarmult_pure(res.edwards_point_, sk, edwards_point_)) != 0");
+                }
             }
             break;
         }
@@ -820,7 +837,10 @@ CurvePoint &CurvePoint::operator+=(const CurvePoint &point){
         case 1: // Edwards curve
         {
             // For Ed25519
-            ed25519_cosi_combine_two_publickeys(edwards_point_, edwards_point_, point.edwards_point_);
+            int ret = 0;
+            if ((ret = ed25519_cosi_combine_two_publickeys(edwards_point_, edwards_point_, point.edwards_point_)) != 0) {
+                throw LocatedException(__FILE__, __LINE__, __FUNCTION__, ret, "(ret = ed25519_cosi_combine_two_publickeys(edwards_point_, edwards_point_, point.edwards_point_)) != 0");
+            }
             break;
         }
         default:
@@ -853,14 +873,14 @@ CurvePoint &CurvePoint::operator*=(const safeheron::bignum::BN &bn){
         case 1: // Edwards curve
         {
             // For Ed25519
+            // Reduce to [0, n) first, since ToBytes32LE drops the sign of negative scalars
             ed25519_secret_key sk;
-            if(bn.ByteLength() > 32){
-                BN t_bn = bn % curv->n;
-                t_bn.ToBytes32LE(sk);
-            } else{
-                bn.ToBytes32LE(sk);
+            BN k = bn % curv->n;
+            k.ToBytes32LE(sk);
+            int ret = 0;
+            if ((ret = ed25519_scalarmult_pure(edwards_point_, sk, edwards_point_)) != 0) {
+                throw LocatedException(__FILE__, __LINE__, __FUNCTION__, ret, "(ret = ed25519_scalarmult_pure(edwards_point_, sk, edwards_point_)) != 0");
             }
-            ed25519_scalarmult_pure(edwards_point_, sk, edwards_point_);
             break;
         }
         default:
@@ -894,7 +914,10 @@ CurvePoint CurvePoint::Neg() const {
         case 1: // Edwards curve
         {
             // For Ed25519
-            ed25519_publickey_neg(res.edwards_point_, (unsigned char *)edwards_point_);
+            int ret = 0;
+            if ((ret = ed25519_publickey_neg(res.edwards_point_, (unsigned char *)edwards_point_)) != 0) {
+                throw LocatedException(__FILE__, __LINE__, __FUNCTION__, ret, "(ret = ed25519_publickey_neg(res.edwards_point_, (unsigned char *)edwards_point_)) != 0");
+            }
             break;
         }
         default:
@@ -904,13 +927,17 @@ CurvePoint CurvePoint::Neg() const {
 }
 
 bool CurvePoint::operator==(const CurvePoint &point) const {
+    // Points on different curves, or invalid points, are never equal.
+    // Check this before reading the union, which is interpreted by the curve type.
+    if (curve_type_ != point.curve_type_ || curve_type_ == CurveType::INVALID_CURVE) return false;
+
     bool same_mem = false;
-    bool same_type = (curve_type_ == point.curve_type_);
 
     uint32_t category = get_category(curve_type_);
     switch (category) {
         case 0: // Short curve
         {
+            if (short_point_ == nullptr || point.short_point_ == nullptr) return false;
             if (EC_POINT_cmp(curve_grp_, short_point_, point.short_point_, nullptr) == 0) {
                 same_mem = true;
             }
@@ -926,7 +953,7 @@ bool CurvePoint::operator==(const CurvePoint &point) const {
             break;
     }
 
-    return same_type && same_mem;
+    return same_mem;
 }
 
 bool CurvePoint::operator!=(const CurvePoint &point) const {
@@ -1046,20 +1073,34 @@ bool CurvePoint::ToProtoObject(safeheron::proto::CurvePoint &point) const {
     return true;
 }
 
-bool CurvePoint::FromProtoObject(const safeheron::proto::CurvePoint &point) {
-    CurveType c_type = CurveType::INVALID_CURVE;
-    if(strncasecmp(point.curve().c_str(), "secp256k1", point.curve().length()) == 0){
-        c_type = CurveType::SECP256K1;
-    }else if(strncasecmp(point.curve().c_str(), "p256", point.curve().length()) == 0){
-        c_type = CurveType::P256;
+// Case-insensitive match against the full curve name, so that prefixes, an empty name
+// and names with an embedded NUL are rejected.
+static CurveType CurveTypeFromName(const std::string &name) {
+    static const struct {
+        const char *name;
+        CurveType type;
+    } curves[] = {
+            {"secp256k1", CurveType::SECP256K1},
+            {"p256", CurveType::P256},
 #if ENABLE_STARK
-    }else if(strncasecmp(point.curve().c_str(), "stark", point.curve().length()) == 0){
-        c_type = CurveType::STARK;
+            {"stark", CurveType::STARK},
 #endif //ENABLE_STARK
-    }else if(strncasecmp(point.curve().c_str(), "ed25519", point.curve().length()) == 0) {
-        c_type = CurveType::ED25519;
+            {"ed25519", CurveType::ED25519},
+    };
+    for (const auto &c : curves) {
+        if (name.length() == strlen(c.name) && strncasecmp(name.data(), c.name, name.length()) == 0) {
+            return c.type;
+        }
     }
-    if(point.x().length() == 0 || point.y().length() == 0){
+    return CurveType::INVALID_CURVE;
+}
+
+bool CurvePoint::FromProtoObject(const safeheron::proto::CurvePoint &point) {
+    CurveType c_type = CurveTypeFromName(point.curve());
+    if(c_type == CurveType::INVALID_CURVE) return false;
+    // Only a point with both coordinates empty is the infinity point
+    if(point.x().empty() != point.y().empty()) return false;
+    if(point.x().empty()){
         // for infinity point, x,y is empty in json format
         CurvePoint t_point(c_type);
         *this = t_point;

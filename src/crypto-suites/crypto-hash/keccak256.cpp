@@ -20,6 +20,17 @@ CKeccak256::~CKeccak256() {
     ptr_ctx = nullptr;
 }
 
+CKeccak256::CKeccak256(const CKeccak256 &other) {
+    ptr_ctx = new SHA3_CTX(*other.ptr_ctx);
+}
+
+CKeccak256& CKeccak256::operator=(const CKeccak256 &other) {
+    if (this != &other) {
+        *ptr_ctx = *other.ptr_ctx;
+    }
+    return *this;
+}
+
 void CKeccak256::Finalize(unsigned char hash[OUTPUT_SIZE]) {
     keccak_Final(ptr_ctx, hash);
 }

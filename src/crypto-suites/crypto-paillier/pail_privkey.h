@@ -60,7 +60,8 @@ public:
      *     c = L(c^lambda mod n^2) * mu mod n
      *
      * @return plain m
-     * @param {safeheron::bignum::BN} c: encrypted number
+     * @param {safeheron::bignum::BN} c: encrypted number, must be in Z*_{n^2}
+     * @throw LocatedException if c is not in Z*_{n^2}
      */
     safeheron::bignum::BN Decrypt(const safeheron::bignum::BN &c) const;
 

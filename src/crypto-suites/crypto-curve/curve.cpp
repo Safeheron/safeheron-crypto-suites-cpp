@@ -103,13 +103,6 @@ Curve::Curve(const safeheron::bignum::BN _p,
     grp = GetCurveGroup(g.GetCurveType());
 }
 
-Curve::~Curve() {
-    if (grp) {
-        EC_GROUP_free((EC_GROUP*)grp);
-        grp = nullptr;
-    }
-}
-
 const ec_group_st *GetCurveGroup(CurveType c_type) {
     switch (c_type) {
         case curve::CurveType::SECP256K1:

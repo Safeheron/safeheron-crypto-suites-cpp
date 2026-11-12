@@ -291,6 +291,11 @@ void HDKey::GetPublicKeyEx(CurvePoint &point, const HDNode &hd_node, CurveType c
 }
 
 HDKey HDKey::PrivateCKD(uint32_t i) const{
+    // A key imported from an xpub has an all-zero private key. Deriving from it would give a
+    // "child private key" that anyone with the xpub can compute, for both hardened and normal indexes.
+    if (!HasPrivateKey()) {
+        throw safeheron::exception::LocatedException(__FILE__,  __LINE__, __FUNCTION__, 1, "No private key.");
+    }
     switch (curve_type_) {
         case CurveType::SECP256K1:
         case CurveType::P256:
@@ -450,6 +455,7 @@ HDKey HDKey::PrivateCKDPath(const char *path) const {
 }
 
 bool HDKey::PrivateCKDPath(HDKey &child_key, const char * path) const {
+    if (!HasPrivateKey()) return false;
     std::vector<uint32_t> hd_path;
     if (!HDPath::ParseHDPath(path, hd_path)) return false;
     child_key = *this;
@@ -539,19 +545,33 @@ bool HDKey::FromExtendedPublicKey(const char *xpub, CurveType c_type) {
         {
             uint32_t fingerprint = 0;
             uint32_t version = 0;
-            int ret = _ecdsa::hdnode_deserialize_public_ex(xpub, &version, c_type, &hd_node_, &fingerprint);
-            curve_type_ = c_type;
-            fingerprint_ = fingerprint;
-            return ret == 1 && (version == static_cast<uint32_t>(Bip32Version::BITCOIN_VERSION_PUBLIC));
+            // Parse into a temporary node, so that *this is left unchanged unless the key is valid
+            HDNode hd_node;
+            int ret = _ecdsa::hdnode_deserialize_public_ex(xpub, &version, c_type, &hd_node, &fingerprint);
+            bool ok = ret == 1 && (version == static_cast<uint32_t>(Bip32Version::BITCOIN_VERSION_PUBLIC));
+            if (ok) {
+                hd_node_ = hd_node;
+                curve_type_ = c_type;
+                fingerprint_ = fingerprint;
+            }
+            crypto_bip32_memzero(&hd_node, sizeof(HDNode));
+            return ok;
         }
         case CurveType::ED25519:
         {
             uint32_t fingerprint = 0;
             uint32_t version = 0;
-            int ret = _ed25519::hdnode_deserialize_public_ex(xpub, &version, CurveType::ED25519, &hd_node_, &fingerprint);
-            curve_type_ = c_type;
-            fingerprint_ = fingerprint;
-            return ret == 1 && (version == static_cast<uint32_t>(Bip32Version::EDDSA_VERSIONS_PUBLIC));
+            // Parse into a temporary node, so that *this is left unchanged unless the key is valid
+            HDNode hd_node;
+            int ret = _ed25519::hdnode_deserialize_public_ex(xpub, &version, CurveType::ED25519, &hd_node, &fingerprint);
+            bool ok = ret == 1 && (version == static_cast<uint32_t>(Bip32Version::EDDSA_VERSIONS_PUBLIC));
+            if (ok) {
+                hd_node_ = hd_node;
+                curve_type_ = c_type;
+                fingerprint_ = fingerprint;
+            }
+            crypto_bip32_memzero(&hd_node, sizeof(HDNode));
+            return ok;
         }
         default:
             return false;
@@ -569,19 +589,33 @@ bool HDKey::FromExtendedPrivateKey(const char *xprv, CurveType c_type) {
         {
             uint32_t fingerprint = 0;
             uint32_t version = 0;
-            int ret = _ecdsa::hdnode_deserialize_private_ex(xprv, &version, c_type, &hd_node_, &fingerprint);
-            curve_type_ = c_type;
-            fingerprint_ = fingerprint;
-            return ret == 1 && (version == static_cast<uint32_t>(Bip32Version::BITCOIN_VERSION_PRIVATE));
+            // Parse into a temporary node, so that *this is left unchanged unless the key is valid
+            HDNode hd_node;
+            int ret = _ecdsa::hdnode_deserialize_private_ex(xprv, &version, c_type, &hd_node, &fingerprint);
+            bool ok = ret == 1 && (version == static_cast<uint32_t>(Bip32Version::BITCOIN_VERSION_PRIVATE));
+            if (ok) {
+                hd_node_ = hd_node;
+                curve_type_ = c_type;
+                fingerprint_ = fingerprint;
+            }
+            crypto_bip32_memzero(&hd_node, sizeof(HDNode));
+            return ok;
         }
         case CurveType::ED25519:
         {
             uint32_t fingerprint = 0;
             uint32_t version = 0;
-            int ret = _ed25519::hdnode_deserialize_private_ex(xprv, &version, CurveType::ED25519, &hd_node_, &fingerprint);
-            curve_type_ = c_type;
-            fingerprint_ = fingerprint;
-            return ret == 1 && (version == static_cast<uint32_t>(Bip32Version::EDDSA_VERSIONS_PRIVATE));
+            // Parse into a temporary node, so that *this is left unchanged unless the key is valid
+            HDNode hd_node;
+            int ret = _ed25519::hdnode_deserialize_private_ex(xprv, &version, CurveType::ED25519, &hd_node, &fingerprint);
+            bool ok = ret == 1 && (version == static_cast<uint32_t>(Bip32Version::EDDSA_VERSIONS_PRIVATE));
+            if (ok) {
+                hd_node_ = hd_node;
+                curve_type_ = c_type;
+                fingerprint_ = fingerprint;
+            }
+            crypto_bip32_memzero(&hd_node, sizeof(HDNode));
+            return ok;
         }
         default:
             return false;

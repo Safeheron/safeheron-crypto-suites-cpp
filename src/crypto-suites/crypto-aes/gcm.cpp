@@ -3,7 +3,7 @@
 #include "crypto-suites/exception/safeheron_exceptions.h"
 #include "crypto-suites/common/custom_assert.h"
 #include "crypto-suites/common/custom_memzero.h"
-#include <openssl/rand.h>
+#include "crypto-suites/crypto-bn/rand.h"
 #include <openssl/evp.h>
 
 using safeheron::exception::OpensslException;
@@ -61,12 +61,8 @@ bool GCM::Encrypt(const uint8_t* p_in_plaindata, int in_plaindata_len,
         error_msg_ = "Parameter p_in_iv cannot be null and length must be 12 bytes.";
         return false;
     }
-    if (!p_in_associatedData && in_associated_data_len > 0) {
-        error_msg_ = "Parameter p_in_associatedData cannot be null when in_associated_data_len > 0.";
-        return false;
-    }
-    if (p_in_associatedData && in_associated_data_len <= 0) {
-        error_msg_ = "Parameter in_associated_data_len cannot be 0 or less 0 when p_in_associatedData is not null.";
+    if (p_in_associatedData && in_associated_data_len < 0) {
+        error_msg_ = "Parameter in_associated_data_len cannot be negative when p_in_associatedData is not null.";
         return false;
     }
 
@@ -153,12 +149,8 @@ bool GCM::Decrypt(const uint8_t* p_in_cipherdata, int in_cipherdata_len,
         error_msg_ = "Parameter p_in_tag cannot be null or empty.";
         return false;
     }
-    if (!p_in_associatedData && in_associated_data_len > 0) {
-        error_msg_ = "Parameter p_in_associatedData cannot be null when in_associated_data_len > 0.";
-        return false;
-    }
-    if (p_in_associatedData && in_associated_data_len <= 0) {
-        error_msg_ = "Parameter in_associated_data_len cannot be 0 or less 0 when p_in_associatedData is not null.";
+    if (p_in_associatedData && in_associated_data_len < 0) {
+        error_msg_ = "Parameter in_associated_data_len cannot be negative when p_in_associatedData is not null.";
         return false;
     }
 
@@ -232,7 +224,12 @@ bool GCM::EncryptPack(const uint8_t* p_in_plaindata, int in_plaindata_len,
     error_msg_ = "";
 
     // use a random number as the iv
-    RAND_bytes(iv, GCM_IV_LEN);
+    try {
+        safeheron::rand::RandomBytes((unsigned char *)iv, GCM_IV_LEN);
+    } catch (const LocatedException &e) {
+        error_msg_ = "Failed to generate random IV.";
+        return false;
+    }
 
     // encrypt plain data
     if (!Encrypt(p_in_plaindata, in_plaindata_len, iv, GCM_IV_LEN, p_in_associatedData, 

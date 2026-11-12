@@ -21,6 +21,10 @@ public:
     CKeccak256();
     ~CKeccak256();
 
+    // Copies duplicate the hash state, so that the two objects never share ptr_ctx
+    CKeccak256(const CKeccak256 &other);
+    CKeccak256& operator=(const CKeccak256 &other);
+
     void Finalize(unsigned char hash[OUTPUT_SIZE]);
 
     CKeccak256& Write(const unsigned char *data, size_t len);

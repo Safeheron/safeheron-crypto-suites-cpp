@@ -29,6 +29,8 @@ bool RecoverPublicKey(safeheron::curve::CurvePoint &pub, safeheron::curve::Curve
     }
 
     const safeheron::curve::Curve *curv = safeheron::curve::GetCurveParam(c_type);
+    // 0 < r < n, 0 < s < n. On P256 the point with x = 0 exists, so r = 0 would reach r.InvM() and throw.
+    if (r <= 0 || s <= 0 || r >= curv->n || s >= curv->n) return false;
     // For curve Secp256k1, STARK, Secp256r1(P256), recovery_id \in {0, 1, 2, 3}
     uint8_t enum_recovery_id = (curv->h + 1) * 2;
     // recovery_id in [0, enum_recovery_id)
@@ -176,14 +178,16 @@ bool Verify(const CurveType c_type, const CurvePoint &pub, const uint8_t *digest
     BN r = BN::FromBytesBE(r_part, 32);
     BN s = BN::FromBytesBE(s_part, 32);
 
-    // r < n, s < n
-    ok = (r < curv->n) && (s < curv->n);
+    // 0 < r < n, 0 < s < n
+    ok = (r > 0) && (s > 0) && (r < curv->n) && (s < curv->n);
     if (!ok) return false;
 
     BN u1 = (z * s.InvM(n)) % n;
     BN u2 = (r * s.InvM(n)) % n;
 
     CurvePoint P = g * u1 + pub * u2;
+    // P = O happens for a public key chosen as pub = -(u1/u2) * G; P.x() would throw
+    if (P.IsInfinity()) return false;
     BN xp = (P.x()) % n;
     return r == xp;
 }
@@ -219,6 +223,9 @@ bool Sig64ToDer(const uint8_t *sig64, uint8_t *der)
         ret = false;
         goto err;
     }
+    // Ownership of bn_r and bn_s has been transferred to ecdsa_sig
+    bn_r = nullptr;
+    bn_s = nullptr;
 
     p = der;
     if ((ret = i2d_ECDSA_SIG(ecdsa_sig, &p)) <= 0) {
@@ -247,10 +254,7 @@ bool Sig64ToDer(const uint8_t *sig64, uint8_t *der)
 bool DerToSig64(const uint8_t *der, size_t der_len, uint8_t sig64[64])
 {
     bool ret = 0;
-    int r_len = 0;
-    int s_len = 0;
-    uint8_t r[32] = {0};
-    uint8_t s[32] = {0};
+    uint8_t tmp_sig64[64] = {0};
     ECDSA_SIG* ecdsa_sig = nullptr;
     const BIGNUM* bn_r = nullptr;
     const BIGNUM* bn_s = nullptr;
@@ -271,19 +275,21 @@ bool DerToSig64(const uint8_t *der, size_t der_len, uint8_t sig64[64])
         goto err;
     }
 
-    if ((r_len = BN_bn2bin(bn_r, r)) <= 0 ||
-        r_len > 32) {
-        ret = false;
-        goto err;
-    }
-    if ((s_len = BN_bn2bin(bn_s, s)) <= 0 ||
-        s_len > 32) {
+    // r and s must be positive and fit in 32 bytes; check the length before writing anything
+    if (BN_is_zero(bn_r) || BN_is_negative(bn_r) || BN_num_bytes(bn_r) > 32 ||
+        BN_is_zero(bn_s) || BN_is_negative(bn_s) || BN_num_bytes(bn_s) > 32) {
         ret = false;
         goto err;
     }
 
-    memcpy(sig64 + (32-r_len), r, r_len);
-    memcpy(sig64 + 32 + (32-s_len), s, s_len);
+    // Left-pad r and s with zeros to 32 bytes each
+    if (BN_bn2binpad(bn_r, tmp_sig64, 32) != 32 ||
+        BN_bn2binpad(bn_s, tmp_sig64 + 32, 32) != 32) {
+        ret = false;
+        goto err;
+    }
+
+    memcpy(sig64, tmp_sig64, 64);
 
     ret = true;
 

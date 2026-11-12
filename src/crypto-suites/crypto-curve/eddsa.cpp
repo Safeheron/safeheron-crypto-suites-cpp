@@ -25,6 +25,15 @@ std::string Sign(const CurveType c_type,
     secret.ToBytes32LE((uint8_t *)sk);
     ed25519_public_key pub32;
     pub.EncodeEdwardsPoint(pub32) ;
+
+    // The nonce depends only on the secret and the message, so signing the same message under a
+    // public key that does not match the secret would leak the private scalar.
+    ed25519_public_key expected_pub32;
+    ed25519_publickey(sk, expected_pub32);
+    if (memcmp(pub32, expected_pub32, sizeof(ed25519_public_key)) != 0) {
+        throw LocatedException(__FILE__, __LINE__, __FUNCTION__, -1, "pub does not match secret");
+    }
+
     ed25519_signature RS;
     ed25519_sign(msg, len, sk, pub32, RS);
 
@@ -99,6 +108,9 @@ bool Verify(const CurveType c_type, const CurvePoint &pub,
     if( c_type != CurveType::ED25519 ){
         throw LocatedException(__FILE__, __LINE__, __FUNCTION__, -1, " c_type != CurveType::ED25519 ");
     }
+
+    // With the identity as public key, (s*B, s) verifies for any message
+    if (pub.IsInfinity()) return false;
 
     ed25519_public_key pub32;
     pub.EncodeEdwardsPoint(pub32);

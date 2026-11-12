@@ -4,6 +4,7 @@
 #include "crypto-suites/crypto-encode/base64.h"
 #include "crypto-suites/exception/located_exception.h"
 #include "crypto-suites/crypto-zkp/pail/pail_dec_modulo_proof.h"
+#include "crypto-suites/common/custom_assert.h"
 
 using std::string;
 using std::vector;
@@ -37,6 +38,10 @@ void PailDecModuloProof::Prove(const PailDecModuloSetUp &setup, const PailDecMod
 
     const BN &y = witness.y_;
     const BN &rho = witness.rho_;
+
+    // alpha only hides e * y when |y| <= 2^l
+    const BN abs_y = y.IsNeg() ? y.Neg() : y;
+    ASSERT_THROW(abs_y <= (BN::ONE << l));
 
     // limitation
     // 2^(l + varepsilon)
@@ -116,7 +121,12 @@ bool PailDecModuloProof::Verify(const PailDecModuloSetUp &setup, const PailDecMo
     const uint32_t l = statement.l_;
     const uint32_t varepsilon = statement.varepsilon_;
 
+    // limitation
+    // 2^(l + varepsilon)
+    const BN limit_alpha = BN::ONE << (l + varepsilon);
+
     if(N_tilde.BitLength() < 2047) return false;
+    if(z1_ > limit_alpha || z1_ < BN::ZERO - limit_alpha) return false;
     if(S_ % N_tilde == 0) return false;
     if(T_ % N_tilde == 0) return false;
     if(A_.Gcd(N0) != BN::ONE) return false;
