@@ -51,7 +51,7 @@ bool Verify(CurveType cType, const CurvePoint &pub, const uint8_t *digest32, con
 /**
  * Convert the format of signature from 64 bytes to DER
  * @param[in] sig64 signature encoded in 64 bytes.
- * @param[out] der signature encoded in DER
+ * @param[out] der signature encoded in DER, the buffer must be at least 72 bytes.
  * @return true on success, false otherwise.
  */
 bool Sig64ToDer(const uint8_t *sig64, uint8_t *der);
@@ -100,7 +100,7 @@ bool RecoverPublicKey(safeheron::curve::CurvePoint &pub,
                       safeheron::curve::CurveType c_type,
                       const uint8_t *sig64, uint32_t sig_len,
                       const uint8_t *digest32, uint32_t digest32_len,
-                      uint8_t recovery_id);
+                      uint32_t recovery_id);
 
 /**
  * Verify the public key and signature.

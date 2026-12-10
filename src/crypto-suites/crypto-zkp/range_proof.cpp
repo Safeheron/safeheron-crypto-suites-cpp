@@ -87,7 +87,7 @@ bool AliceRangeProof::Verify(const BN &q, const BN &N, const BN &g, const BN &N_
     if(w_ % N_tilde == 0) return false;
     if(s_.Gcd(N) != BN::ONE) return false;
 
-    if(s1_ > q3)return false;
+    if(s1_ < 0 || s1_ > q3)return false;
 
     CSafeHash256 sha256;
     uint8_t sha256_digest[CSafeHash256::OUTPUT_SIZE];

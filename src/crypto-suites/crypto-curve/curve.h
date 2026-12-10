@@ -23,7 +23,7 @@ public:
     const safeheron::bignum::BN n; /**< Order of the group on the curve */
     int32_t h; /**< cofactor of the curve */
     const CurvePoint g; /**< Base point of the group on the curve */
-    const ec_group_st* grp; /**< A pointer to the struct indicating the group on the curve */
+    const ec_group_st* grp; /**< The EC_GROUP shared by all points of the curve (see GetCurveGroup), not owned by Curve */
 
     /**
      * Constructor.
@@ -44,11 +44,6 @@ public:
           safeheron::bignum::BN _n,
           int32_t h,
           CurvePoint _g);
-
-    /**
-     * Destructor.
-     */
-    ~Curve();
 };
 
 /**

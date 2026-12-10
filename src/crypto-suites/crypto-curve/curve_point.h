@@ -474,7 +474,7 @@ private:
      * assert(p1.IsInfinity());
      * p1.Reset();
      * assert(!p1.IsValid());
-     * assert(p1 == p0);
+     * assert(p1 != p0);   // invalid points are never equal
      * \endcode
      */
     void Reset();

@@ -138,6 +138,7 @@ public:
      * Private child key derivation.
      * @param[in] i
      * @return a HDKey object.
+     * @throw LocatedException if the key has no private key (e.g. it was imported from an xpub).
      */
     HDKey PrivateCKD(uint32_t i) const;
 

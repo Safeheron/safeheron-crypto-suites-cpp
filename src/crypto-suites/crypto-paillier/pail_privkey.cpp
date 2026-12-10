@@ -1,11 +1,13 @@
 #include <google/protobuf/util/json_util.h>
 #include "crypto-suites/crypto-bn/rand.h"
 #include "crypto-suites/crypto-encode/base64.h"
+#include "crypto-suites/exception/safeheron_exceptions.h"
 #include "crypto-suites/crypto-paillier/pail_privkey.h"
 
 
 using std::string;
 using safeheron::bignum::BN;
+using safeheron::exception::LocatedException;
 using google::protobuf::util::Status;
 using google::protobuf::util::MessageToJsonString;
 using google::protobuf::util::JsonStringToMessage;
@@ -86,6 +88,12 @@ std::string PailPrivKey::Inspect() const {
  * @param {BN} c: encrypted number
  */
 BN PailPrivKey::Decrypt(const BN &c) const {
+    // c must be in Z*_{n^2}: e.g. c = k * p decrypts to a multiple of p and reveals the factorization
+    bool ok = (BN::ZERO < c) && (c < n_sqr_) && (c.Gcd(n_) == BN::ONE);
+    if(!ok) {
+        throw LocatedException(__FILE__, __LINE__, __FUNCTION__, -1, "the cipher c is invalid.");
+    }
+
     bool use_slow = ((p_ == 0)
                      || (q_ == 0)
                      || (p_sqr_ == 0)

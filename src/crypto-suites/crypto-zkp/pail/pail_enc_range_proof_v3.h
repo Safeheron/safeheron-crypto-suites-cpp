@@ -44,7 +44,7 @@ struct PailEncRangeWitness_V3 {
 };
 
 struct Z_Struct{
-    int32_t j_; // j = 1, 2
+    int32_t j_ = 0; // j = 1, 2
     safeheron::bignum::BN masked_x_;
     safeheron::bignum::BN masked_r_;
 

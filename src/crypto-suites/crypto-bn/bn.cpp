@@ -462,8 +462,9 @@ BN BN::operator*(long si) const
         }
     }
     else {
-        BN_set_negative(n.bn_, 1);
-        if ((ret = BN_mul_word(n.bn_, -si)) != 1) {
+        // si < 0: result sign = sign(*this) XOR negative
+        BN_set_negative(n.bn_, BN_is_negative(n.bn_) ? 0 : 1);
+        if ((ret = BN_mul_word(n.bn_, (unsigned long)(-si))) != 1) {
             throw OpensslException(__FILE__, __LINE__, __FUNCTION__, ret, "(ret = BN_mul_word(n.bn_, -si)) != 1");
         }
     }
@@ -487,8 +488,8 @@ BN BN::operator/(long si) const
         }
     }
     else {
-        BN_set_negative(n.bn_, 1);
-        if ((ret = BN_div_word(n.bn_, -si)) == (BN_ULONG)-1) {
+        BN_set_negative(n.bn_, BN_is_negative(n.bn_) ? 0 : 1);
+        if ((ret = BN_div_word(n.bn_, (unsigned long)(-si))) == (BN_ULONG)-1) {
             throw OpensslException(__FILE__, __LINE__, __FUNCTION__, ret, "(ret = BN_div_word(n.bn_, -si)) == (BN_ULONG)-1");
         }
     }
@@ -555,8 +556,8 @@ BN &BN::operator*=(long si)
         }
     }
     else {
-        BN_set_negative(bn_, 1);
-        if ((ret = BN_mul_word(bn_, -si)) != 1) {
+        BN_set_negative(bn_, BN_is_negative(bn_) ? 0 : 1);
+        if ((ret = BN_mul_word(bn_, (unsigned long)(-si))) != 1) {
             throw OpensslException(__FILE__, __LINE__, __FUNCTION__, ret, "(ret = BN_mul_word(bn_, -si)) != 1");
         }
     }
@@ -578,8 +579,8 @@ BN &BN::operator/=(long si)
             throw OpensslException(__FILE__, __LINE__, __FUNCTION__, ret, "(ret = BN_div_word(bn_, si)) == (BN_ULONG)-1");
         }
     } else {
-        BN_set_negative(bn_, 1);
-        if ((ret = BN_div_word(bn_, -si)) == (BN_ULONG)-1) {
+        BN_set_negative(bn_, BN_is_negative(bn_) ? 0 : 1);
+        if ((ret = BN_div_word(bn_, (unsigned long)(-si))) == (BN_ULONG)-1) {
             throw OpensslException(__FILE__, __LINE__, __FUNCTION__, ret, "(ret = BN_div_word(bn_, -si)) == (BN_ULONG)-1");
         }
     }
@@ -1519,11 +1520,12 @@ void BN::ExtendedEuclidean(const BN& a, const BN &b, BN &x, BN &y, BN &d){
 
     BN old_s(1), s(0);
     BN old_t(0), t(1);
-    BN old_r(a), r(b);
+    // iterate over absolute values to keep Bézout identity valid
+    BN old_r(t_a), r(t_b);
 
     if(t_b == 0) {
         d = t_a;
-        x = BN(1);
+        x = is_a_neg ? BN(-1) : BN(1);
         y = BN(0);
         return;
     }

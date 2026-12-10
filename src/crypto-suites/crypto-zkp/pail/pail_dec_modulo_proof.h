@@ -22,6 +22,9 @@ namespace pail {
  *      - (1 + N0)^y * rho^N0 = X mod N0^2
  *      - x = y mod q
  *
+ * @note The witness y must satisfy |y| <= 2^l, otherwise the proof is not zero-knowledge
+ *       (z1 = alpha + e * y with alpha in ±2^(l + varepsilon) leaks y). Prove throws if |y| > 2^l.
+ *
  * Reference
  * - Section C.6(Figure 30) in [MPC-CMP](https://eprint.iacr.org/2021/060.pdf)
  */

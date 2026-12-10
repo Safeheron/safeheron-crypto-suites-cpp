@@ -145,20 +145,34 @@ public:
 
     // Encrypt pack and decrypt pack
     // out_cypher is in format: 0x04|x|y|c|h|iv, iv is 8 bytes for DESede, and 16 bytes for AES
+    [[deprecated("use EncryptPackIV0")]]
     bool EncryptPackWithIV(const safeheron::curve::CurvePoint &pubkey, const std::string &in_plain, const std::string &in_iv,
                            std::string &out_cypher);
 
+    [[deprecated("use EncryptPackIV0")]]
     bool EncryptPack(const safeheron::curve::CurvePoint &pubkey, const std::string &in_plain, std::string &out_cypher);
 
+    [[deprecated("use DecryptPackIV0")]]
     bool DecryptPack(const safeheron::bignum::BN &privkey, const std::string &in_cypher, std::string &out_plain);
 
     //
+    [[deprecated("use EncryptPackIV0")]]
     bool EncryptPackWithIV(const safeheron::curve::CurvePoint &pubkey, const unsigned char *in_plain, size_t in_plain_len,
                            const unsigned char *in_iv, size_t in_iv_len, std::string &out_cypher);
 
+    [[deprecated("use EncryptPackIV0")]]
     bool EncryptPack(const safeheron::curve::CurvePoint &pubkey, const unsigned char *in_plain, size_t in_plain_len, std::string &out_cypher);
 
+    [[deprecated("use DecryptPackIV0")]]
     bool DecryptPack(const safeheron::bignum::BN &privkey, const unsigned char *in_cypher, size_t in_cypher_len, std::string &out_plain);
+
+    // Encrypt pack and decrypt pack with fixed all-zero IV (AES-CBC-IV0; format 0x04|x|y|c|h, no trailing IV)
+    // string
+    bool EncryptPackIV0(const safeheron::curve::CurvePoint &pubkey, const std::string &in_plain, std::string &out_cypher);
+    bool DecryptPackIV0(const safeheron::bignum::BN &privkey, const std::string &in_cypher, std::string &out_plain);
+    // raw buffer
+    bool EncryptPackIV0(const safeheron::curve::CurvePoint &pubkey, const unsigned char *in_plain, size_t in_plain_len, std::string &out_cypher);
+    bool DecryptPackIV0(const safeheron::bignum::BN &privkey, const unsigned char *in_cypher, size_t in_cypher_len, std::string &out_plain);
 };
 
 }

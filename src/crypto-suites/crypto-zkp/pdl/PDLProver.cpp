@@ -63,6 +63,12 @@ bool PDLProver::Step2(const PDLVMessage2 &v_message2, PDLPMessage2 &p_message2){
     const safeheron::curve::Curve *curv = safeheron::curve::GetCurveParam(Q_.GetCurveType());
     const safeheron::bignum::BN q = curv->n;
 
+    // a in [0, q), b in [0, q^2), so that a * x + b never wraps modulo N.
+    // Otherwise whether the prover aborts would leak information about x.
+    ok = (v_message2.a_ >= 0) && (v_message2.a_ < q) &&
+         (v_message2.b_ >= 0) && (v_message2.b_ < q * q);
+    if( !ok ) return false;
+
     BN expected_alpha = x_ * v_message2.a_ + v_message2.b_;
     ok = alpha_ == expected_alpha;
     if( !ok ) return false;

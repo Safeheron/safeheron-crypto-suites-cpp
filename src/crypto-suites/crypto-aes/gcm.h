@@ -49,8 +49,8 @@ public:
      * @param in_plaindata_len
      * @param p_in_iv
      * @param in_iv_len
-     * @param p_in_associatedData
-     * @param in_associated_data_len
+     * @param p_in_associatedData Optional. nullptr means no AAD, and in_associated_data_len is then ignored (any value, even negative, is accepted).
+     * @param in_associated_data_len Length of the AAD. Must not be negative when p_in_associatedData is not null; 0 means no AAD.
      * @param p_out_tag
      * @param out_tag_len
      * @param p_out_cipherdata
@@ -73,8 +73,8 @@ public:
      * @param in_cipherdata_len
      * @param p_in_iv
      * @param in_iv_len
-     * @param p_in_associatedData
-     * @param in_associated_data_len
+     * @param p_in_associatedData Optional. nullptr means no AAD, and in_associated_data_len is then ignored (any value, even negative, is accepted).
+     * @param in_associated_data_len Length of the AAD. Must not be negative when p_in_associatedData is not null; 0 means no AAD.
      * @param p_in_tag
      * @param in_tag_len
      * @param p_out_plaindata
@@ -96,8 +96,8 @@ public:
      * 
      * @param p_in_plaindata
      * @param in_plaindata_len
-     * @param p_in_associatedData
-     * @param in_associated_data_len
+     * @param p_in_associatedData Optional. nullptr means no AAD, and in_associated_data_len is then ignored (any value, even negative, is accepted).
+     * @param in_associated_data_len Length of the AAD. Must not be negative when p_in_associatedData is not null; 0 means no AAD.
      * @param p_out_cipherpack
      * @param out_cipherpack_len
      */
@@ -113,8 +113,8 @@ public:
      * 
      * @param p_in_cipherpack
      * @param in_cipherpack_len
-     * @param p_in_associatedData
-     * @param in_associated_data_len
+     * @param p_in_associatedData Optional. nullptr means no AAD, and in_associated_data_len is then ignored (any value, even negative, is accepted).
+     * @param in_associated_data_len Length of the AAD. Must not be negative when p_in_associatedData is not null; 0 means no AAD.
      * @param p_out_plaindata
      * @param out_plaindata_len
      * @return

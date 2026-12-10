@@ -32,12 +32,21 @@ static bool is_bit_set(const uint8_t* bytes, uint32_t bit_index) {
     return (bytes[byte_index] >> bit_offset) & 0x01;
 }
 
+// Check 0 < v < m and gcd(v, n) == 1
+static bool is_coprime_in_range(const BN &v, const BN &m, const BN &n) {
+    return (v > 0) && (v < m) && (v.Gcd(n) == 1);
+}
+
 void PailEncRangeProof_V3::Prove(const PailEncRangeStatement_V3 &statement, const PailEncRangeWitness_V3 &witness) {
     ASSERT_THROW(CSafeHash256::OUTPUT_SIZE * 8 >= SECURITY_PARAMETER);
     ASSERT_THROW(statement.pail_pub_.n().BitLength() >= 2046);
     const BN l = statement.l_;
     const BN double_l = statement.l_ * 2;
     const BN double_l_plus_1 = double_l + 1;
+
+    c1_arr_.clear();
+    c2_arr_.clear();
+    z_arr_.clear();
 
     // Switches w1 and w2 randomly
     uint8_t random_bytes[(SECURITY_PARAMETER + 7) / 8];
@@ -121,6 +130,19 @@ void PailEncRangeProof_V3::Prove(const PailEncRangeStatement_V3 &statement, cons
 
 bool PailEncRangeProof_V3::Verify(const PailEncRangeStatement_V3 &statement) const {
     if(statement.pail_pub_.n().BitLength() < 2046)return false;
+    if(c1_arr_.size() != SECURITY_PARAMETER) return false;
+    if(c2_arr_.size() != SECURITY_PARAMETER) return false;
+    if(z_arr_.size() != SECURITY_PARAMETER) return false;
+
+    const BN &N = statement.pail_pub_.n();
+    const BN &NSqr = statement.pail_pub_.n_sqr();
+
+    // c, c1, c2 must be in Z*_{N^2}
+    if(!is_coprime_in_range(statement.c_, NSqr, N)) return false;
+    for (uint32_t i = 0; i < SECURITY_PARAMETER; ++i) {
+        if(!is_coprime_in_range(c1_arr_[i], NSqr, N)) return false;
+        if(!is_coprime_in_range(c2_arr_[i], NSqr, N)) return false;
+    }
 
     const BN l = statement.l_;
     const BN double_l = statement.l_ * 2;
@@ -160,6 +182,9 @@ bool PailEncRangeProof_V3::Verify(const PailEncRangeStatement_V3 &statement) con
             ok = (l <= z_arr_[i].masked_x_) && (z_arr_[i].masked_x_ <= double_l);
             if(!ok) return false;
 
+            // masked_r must be in Z*_N
+            if(!is_coprime_in_range(z_arr_[i].masked_r_, N, N)) return false;
+
             if(z_arr_[i].j_ == 1){
                 BN c_plus_c1 = statement.pail_pub_.HomomorphicAdd(statement.c_, c1_arr_[i]);
                 ok = c_plus_c1 == statement.pail_pub_.EncryptWithR(z_arr_[i].masked_x_, z_arr_[i].masked_r_);
@@ -184,6 +209,10 @@ bool PailEncRangeProof_V3::Verify(const PailEncRangeStatement_V3 &statement) con
 
             ok = (w1_in_range_l_2l && w2_in_range_0_l) || (w1_in_range_0_l && w2_in_range_l_2l);
             if(!ok) return false;
+
+            // r1, r2 must be in Z*_N
+            if(!is_coprime_in_range(z_arr_[i].r1_, N, N)) return false;
+            if(!is_coprime_in_range(z_arr_[i].r2_, N, N)) return false;
 
             ok = c1_arr_[i] == statement.pail_pub_.EncryptWithR(z_arr_[i].w1_, z_arr_[i].r1_);
             if(!ok) return false;
@@ -235,12 +264,21 @@ bool PailEncRangeProof_V3::FromProtoObject(const safeheron::proto::PailEncRangeP
 
     safeheron::proto::CurvePoint point;
 
+    c1_arr_.clear();
+    c2_arr_.clear();
+    z_arr_.clear();
+
+    // Each array is read with its own size; lengths are checked in Verify
     for(int i = 0; i < proof.c1_arr_size(); ++i){
         BN c1 = BN::FromHexStr(proof.c1_arr(i));
         c1_arr_.push_back(c1);
+    }
+    for(int i = 0; i < proof.c2_arr_size(); ++i){
         BN c2 = BN::FromHexStr(proof.c2_arr(i));
         c2_arr_.push_back(c2);
+    }
 
+    for(int i = 0; i < proof.z_arr_size(); ++i){
         z_arr_.emplace_back(Z_Struct());
         uint32_t j = proof.z_arr(i).j();
         if(j == 0){

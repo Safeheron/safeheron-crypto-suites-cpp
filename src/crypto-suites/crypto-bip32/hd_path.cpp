@@ -42,14 +42,14 @@ bool HDPath::ParseHDPath(const std::string &keypath_str, std::vector<uint32_t> &
         }
 
         // Ensure this is only numbers
-        if (item.find_first_not_of("0123456789") != std::string::npos) {
+        if (item.empty() || item.find_first_not_of("0123456789") != std::string::npos) {
             return false;
         }
-        uint32_t number;
         char *ptr = nullptr;
-        number = strtoul(item.c_str(), &ptr, 10);
+        unsigned long long number = strtoull(item.c_str(), &ptr, 10);
 
-        if (number > 0x80000000) return false;
+        // An index must be less than 2^31; the hardened flag is set by the tick only
+        if (number >= 0x80000000ULL) return false;
 
         path |= number;
 
